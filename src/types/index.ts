@@ -27,8 +27,9 @@ export interface LoginPayload {
 }
 
 export interface CaptchaVO {
-  captchaKey: string
-  captchaImage: string
+  enabled: boolean
+  captchaKey?: string
+  captchaImage?: string
 }
 
 export interface AuthUser {
@@ -58,6 +59,7 @@ export interface PortalApp {
   visible: boolean
   ssoEnabled: boolean
   owner: string
+  healthPath?: string
   createTime?: string
   updateTime?: string
   favorited?: boolean
@@ -78,6 +80,7 @@ export interface AppEditableFields {
   visible: boolean
   ssoEnabled: boolean
   owner: string
+  healthPath: string
 }
 
 export interface AppVisitResult {

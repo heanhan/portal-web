@@ -57,11 +57,20 @@ export function priorityType(value: number | string): 'danger' | 'warning' | 'in
 }
 
 export function announcementTypeLabel(value: string): string {
-  const labels: Record<string, string> = { NOTICE: '通知公告', SYSTEM: '系统消息', ACTIVITY: '活动资讯' }
+  const labels: Record<string, string> = { NOTICE: '通知公告', NEWS: '资讯动态', SYSTEM: '系统消息', ACTIVITY: '活动资讯' }
   return labels[value.toUpperCase()] ?? value
 }
 
 export function levelLabel(value: string): string {
-  const labels: Record<string, string> = { NORMAL: '普通', IMPORTANT: '重要', URGENT: '紧急' }
+  const labels: Record<string, string> = {
+    NORMAL: '普通', INFO: '普通', SUCCESS: '普通',
+    IMPORTANT: '重要', WARNING: '重要',
+    URGENT: '紧急', ERROR: '紧急'
+  }
   return labels[value.toUpperCase()] ?? value
+}
+
+export function levelType(value: string): 'danger' | 'warning' | 'info' {
+  const label = levelLabel(value)
+  return label === '紧急' ? 'danger' : label === '重要' ? 'warning' : 'info'
 }

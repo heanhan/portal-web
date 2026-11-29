@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Bell, CheckCheck, Edit, Eye, Megaphone, Pin, Plus, RefreshCw, Send, Trash2 } from 'lucide-vue-next'
+import { Bell, CheckCheck, Edit, Eye, Megaphone, Pin, Plus, RefreshCw, Search, Send, Trash2 } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
 import { useAuthStore } from '../stores/auth'
 import { announcementsApi } from '../api/announcements'
-import { announcementTypeLabel, formatDateTime, isEnabled, levelLabel } from '../utils/format'
+import { announcementTypeLabel, formatDateTime, isEnabled, levelLabel, levelType } from '../utils/format'
 import type { Announcement, AnnouncementEditableFields, MessageSummary, PageResult, PortalMessage } from '../types'
 
 const route = useRoute()
@@ -19,6 +19,10 @@ const summary = ref<MessageSummary>({ unreadAnnouncements: 0, unreadTodos: 0, it
 const page = ref(1)
 const size = ref(10)
 const unreadOnly = ref(false)
+const manageMode = ref(false)
+const announcementStatus = ref<number | ''>('')
+const announcementKeywordInput = ref('')
+const announcementKeyword = ref('')
 const messageUnreadOnly = ref(false)
 const loading = ref(true)
 const loadingMessages = ref(true)
@@ -49,7 +53,16 @@ async function loadAnnouncements(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    announcements.value = await announcementsApi.page({ page: page.value, size: size.value, unreadOnly: unreadOnly.value })
+    if (manageMode.value && auth.isAdmin) {
+      announcements.value = await announcementsApi.adminPage({
+        page: page.value,
+        size: size.value,
+        keyword: announcementKeyword.value,
+        status: announcementStatus.value === '' ? undefined : announcementStatus.value
+      })
+    } else {
+      announcements.value = await announcementsApi.page({ page: page.value, size: size.value, unreadOnly: unreadOnly.value })
+    }
   } catch (error) {
     loadError.value = error instanceof Error ? error.message : '公告加载失败'
   } finally {
@@ -74,6 +87,27 @@ async function loadActive(): Promise<void> {
   else await loadMessages()
 }
 
+function searchAnnouncements(): void {
+  announcementKeyword.value = announcementKeywordInput.value.trim()
+  page.value = 1
+  void loadAnnouncements()
+}
+
+function resetAnnouncementFilters(): void {
+  announcementKeywordInput.value = ''
+  announcementKeyword.value = ''
+  announcementStatus.value = ''
+  page.value = 1
+  void loadAnnouncements()
+}
+
+function toggleManageMode(): void {
+  manageMode.value = !manageMode.value
+  unreadOnly.value = false
+  page.value = 1
+  resetAnnouncementFilters()
+}
+
 async function refreshAll(): Promise<void> {
   await Promise.all([loadAnnouncements(), loadMessages()])
 }
@@ -82,7 +116,7 @@ async function openAnnouncement(item: Announcement): Promise<void> {
   detailKind.value = 'announcement'
   detail.value = item
   detailVisible.value = true
-  if (item.read) return
+  if (manageMode.value || item.read) return
   try {
     await announcementsApi.read(item.id)
     item.read = true
@@ -145,7 +179,8 @@ function openEdit(item: Announcement): void {
   editingId.value = item.id
   Object.assign(form, {
     title: item.title, content: item.content, type: item.type, level: item.level,
-    status: isEnabled(item.status) ? 1 : 0, pinned: item.pinned, expireTime: item.expireTime
+    status: isEnabled(item.status) ? 1 : 0, pinned: item.pinned,
+    expireTime: item.expireTime ? item.expireTime.replace('T', ' ').slice(0, 19) : undefined
   })
   editorVisible.value = true
   formRef.value?.clearValidate()
@@ -157,7 +192,12 @@ async function save(): Promise<void> {
   if (!valid) return
   saving.value = true
   try {
-    const payload = { ...form, title: form.title.trim(), content: form.content.trim() }
+    const payload = {
+      ...form,
+      title: form.title.trim(),
+      content: form.content.trim(),
+      expireTime: form.expireTime ? form.expireTime.replace(' ', 'T') : undefined
+    }
     if (editingId.value !== undefined) await announcementsApi.update(editingId.value, payload)
     else await announcementsApi.create(payload)
     ElMessage.success(editingId.value !== undefined ? '公告已更新' : '公告已创建')
@@ -177,7 +217,8 @@ async function toggleStatus(item: Announcement): Promise<void> {
     await announcementsApi.updateStatus(item.id, status)
     item.status = status
     ElMessage.success(status ? '公告已发布' : '公告已下线')
-    await loadMessages()
+    if (announcements.value.records.length === 1 && page.value > 1 && (!manageMode.value || announcementStatus.value !== '')) page.value -= 1
+    await Promise.all([loadAnnouncements(), loadMessages()])
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '状态更新失败')
   } finally {
@@ -246,24 +287,33 @@ onMounted(openFromQuery)
 
     <section v-if="activeTab === 'announcements'" class="message-content">
       <div class="filter-bar message-filter-bar">
-        <span class="filter-label">消息筛选</span>
-        <el-switch v-model="unreadOnly" active-text="仅看未读" inline-prompt @change="page = 1; loadAnnouncements()" />
+        <template v-if="manageMode">
+          <el-input v-model="announcementKeywordInput" class="search-input" clearable placeholder="搜索公告标题或内容" :prefix-icon="Search" @keyup.enter="searchAnnouncements" @clear="searchAnnouncements" />
+          <el-select v-model="announcementStatus" class="category-select" placeholder="全部状态" clearable @change="page = 1; loadAnnouncements()">
+            <el-option label="已发布" :value="1" /><el-option label="草稿/下线" :value="0" />
+          </el-select>
+          <el-button type="primary" @click="searchAnnouncements">搜索</el-button>
+          <el-button @click="resetAnnouncementFilters">重置</el-button>
+        </template>
+        <el-switch v-else v-model="unreadOnly" active-text="仅看未读" inline-prompt @change="page = 1; loadAnnouncements()" />
+        <el-button v-if="auth.isAdmin" text @click="toggleManageMode">{{ manageMode ? '返回公告' : '公告管理' }}</el-button>
         <span class="filter-result">共 {{ announcements.total }} 条公告</span>
       </div>
       <StatePanel :loading="loading" :error="loadError" :empty="!announcements.records.length" :empty-description="unreadOnly ? '没有未读公告' : '暂无公告通知'" @retry="loadAnnouncements">
         <div class="announcement-list">
-          <article v-for="item in announcements.records" :key="item.id" class="announcement-item" :class="{ unread: !item.read }">
+          <article v-for="item in announcements.records" :key="item.id" class="announcement-item" :class="{ unread: !manageMode && !item.read }">
             <div class="announcement-item-icon"><Megaphone :size="20" /></div>
             <div class="announcement-item-body">
               <button class="announcement-title" @click="openAnnouncement(item)">
                 <Pin v-if="item.pinned" :size="14" class="pin-icon" />
                 <strong>{{ item.title }}</strong>
-                <el-tag v-if="!item.read" type="danger" size="small" effect="plain">未读</el-tag>
+                <el-tag v-if="!manageMode && !item.read" type="danger" size="small" effect="plain">未读</el-tag>
+                <el-tag v-if="manageMode" :type="isEnabled(item.status) ? 'success' : 'info'" size="small" effect="plain">{{ isEnabled(item.status) ? '已发布' : '草稿/下线' }}</el-tag>
               </button>
               <p>{{ item.content }}</p>
               <div class="announcement-meta">
                 <el-tag size="small" effect="plain">{{ announcementTypeLabel(item.type) }}</el-tag>
-                <el-tag size="small" :type="item.level === 'URGENT' ? 'danger' : item.level === 'IMPORTANT' ? 'warning' : 'info'" effect="plain">{{ levelLabel(item.level) }}</el-tag>
+                <el-tag size="small" :type="levelType(item.level)" effect="plain">{{ levelLabel(item.level) }}</el-tag>
                 <span>{{ item.publisherName }}</span><span>{{ formatDateTime(item.publishTime) }}</span>
               </div>
             </div>

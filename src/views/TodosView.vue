@@ -72,7 +72,12 @@ async function save(): Promise<void> {
   if (!valid) return
   saving.value = true
   try {
-    const payload = { ...form, title: form.title.trim(), description: form.description.trim() }
+    const payload = {
+      ...form,
+      title: form.title.trim(),
+      description: form.description.trim(),
+      dueDate: form.dueDate ? `${form.dueDate}T00:00:00` : undefined
+    }
     if (editingId.value !== undefined) await todosApi.update(editingId.value, payload)
     else await todosApi.create(payload)
     ElMessage.success(editingId.value !== undefined ? '待办已更新' : '待办已创建')

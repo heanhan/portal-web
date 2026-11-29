@@ -1,19 +1,24 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Activity, ChartLine, Database, Gauge, Network, RefreshCw, Server, ShieldCheck, Timer, UsersRound, Eye } from 'lucide-vue-next'
 import PageHeader from '../components/PageHeader.vue'
 import StatePanel from '../components/StatePanel.vue'
 import StatusTag from '../components/StatusTag.vue'
 import TrendChart from '../components/TrendChart.vue'
 import { dashboardApi } from '../api/dashboard'
-import { formatNumber, isHealthy } from '../utils/format'
+import { formatDateTime, formatNumber, isHealthy } from '../utils/format'
 import type { DashboardData, MonitorService } from '../types'
 
 const services = ref<MonitorService[]>([])
 const metrics = ref<DashboardData>()
 const loading = ref(true)
 const loadError = ref('')
+const autoRefresh = ref(true)
+const lastUpdated = ref<Date>()
+let refreshTimer: number | undefined
+let requesting = false
 const healthyCount = computed(() => services.value.filter((item) => isHealthy(item.status)).length)
+const lastUpdatedText = computed(() => lastUpdated.value ? formatDateTime(lastUpdated.value.toISOString()) : '尚未更新')
 const metricCards = computed(() => [
   { label: '今日访问量', value: metrics.value?.todayPv, icon: Eye, tone: 'blue' },
   { label: '今日访客数', value: metrics.value?.todayUv, icon: UsersRound, tone: 'green' },
@@ -39,33 +44,59 @@ const sortedServices = computed(() => [...services.value].sort((a, b) => {
   return rank(a.name) - rank(b.name)
 }))
 
-async function loadData(): Promise<void> {
-  loading.value = true
-  loadError.value = ''
+async function loadData(silent = false): Promise<void> {
+  if (requesting) return
+  requesting = true
+  if (!silent) {
+    loading.value = true
+    loadError.value = ''
+  }
   try {
     const [serviceResult, metricsResult] = await Promise.all([dashboardApi.services(), dashboardApi.metrics()])
     services.value = serviceResult
     metrics.value = metricsResult
+    lastUpdated.value = new Date()
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : '监控数据加载失败'
+    if (!silent) loadError.value = error instanceof Error ? error.message : '监控数据加载失败'
   } finally {
-    loading.value = false
+    requesting = false
+    if (!silent) loading.value = false
   }
 }
 
-onMounted(loadData)
+function configureAutoRefresh(): void {
+  if (refreshTimer !== undefined) window.clearInterval(refreshTimer)
+  refreshTimer = undefined
+  if (!autoRefresh.value) return
+  refreshTimer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') void loadData(true)
+  }, 30000)
+}
+
+onMounted(() => {
+  void loadData()
+  configureAutoRefresh()
+})
+
+onBeforeUnmount(() => {
+  if (refreshTimer !== undefined) window.clearInterval(refreshTimer)
+})
 </script>
 
 <template>
   <div class="page-container">
     <PageHeader title="监控运维" description="掌握服务健康状态与系统访问指标">
-      <template #actions><el-button type="primary" :loading="loading" @click="loadData"><RefreshCw :size="15" />刷新监控</el-button></template>
+      <template #actions>
+        <span class="date-chip">更新于 {{ lastUpdatedText }}</span>
+        <el-switch v-model="autoRefresh" active-text="自动刷新" inline-prompt @change="configureAutoRefresh" />
+        <el-button type="primary" :loading="loading" @click="loadData()"><RefreshCw :size="15" />刷新监控</el-button>
+      </template>
     </PageHeader>
-    <StatePanel :loading="loading" :error="loadError" @retry="loadData">
+    <StatePanel :loading="loading" :error="loadError" @retry="loadData()">
       <section class="metrics-grid">
         <article v-for="item in metricCards" :key="item.label" class="metric-card" :class="`metric-card--${item.tone}`">
           <div class="metric-icon"><component :is="item.icon" :size="22" /></div>
-          <div class="metric-content"><span>{{ item.label }}</span><strong>{{ formatNumber(item.value) }}</strong><small>实时监控指标</small></div>
+          <div class="metric-content"><span>{{ item.label }}</span><strong>{{ formatNumber(item.value) }}</strong><small>{{ autoRefresh ? '每 30 秒自动刷新' : '手动监控指标' }}</small></div>
         </article>
       </section>
 

@@ -55,7 +55,9 @@ export function clearSession(): void {
 
 function goToLogin(): void {
   if (window.location.pathname !== '/login') {
-    window.location.replace('/login')
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    const loginUrl = current === '/dashboard' ? '/login' : `/login?redirect=${encodeURIComponent(current)}`
+    window.location.replace(loginUrl)
   }
 }
 

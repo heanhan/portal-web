@@ -7,8 +7,16 @@ export interface AnnouncementQuery {
   unreadOnly?: boolean
 }
 
+export interface AdminAnnouncementQuery {
+  page: number
+  size: number
+  keyword?: string
+  status?: number
+}
+
 export const announcementsApi = {
   page: (params: AnnouncementQuery) => api.get<PageResult<Announcement>>('/announcements', { params }),
+  adminPage: (params: AdminAnnouncementQuery) => api.get<PageResult<Announcement>>('/announcements/admin/page', { params }),
   read: (id: number | string) => api.post<void>(`/announcements/${id}/read`),
   messages: () => api.get<MessageSummary>('/messages'),
   create: (data: AnnouncementEditableFields) => api.post<Announcement>('/announcements', data),

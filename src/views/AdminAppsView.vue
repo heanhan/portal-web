@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { Edit, Plus, RefreshCw, Search, Trash2 } from 'lucide-vue-next'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import PageHeader from '../components/PageHeader.vue'
@@ -27,7 +27,7 @@ const formRef = ref<FormInstance>()
 const operationBusyId = ref<number | string>()
 
 function emptyForm(): AppEditableFields {
-  return { appKey: '', appCode: '', appName: '', description: '', icon: 'AppWindow', category: '', url: '', status: 1, sort: 0, visible: true, ssoEnabled: true, owner: '' }
+  return { appKey: '', appCode: '', appName: '', description: '', icon: 'AppWindow', category: '', url: '', status: 1, sort: 0, visible: true, ssoEnabled: true, owner: '', healthPath: '/actuator/health' }
 }
 const form = reactive<AppEditableFields>(emptyForm())
 const rules: FormRules<AppEditableFields> = {
@@ -44,13 +44,16 @@ const rules: FormRules<AppEditableFields> = {
   ]
 }
 
-const visibleRecords = computed(() => records.value.filter((item) => statusFilter.value === '' || Number(isEnabled(item.status)) === statusFilter.value))
-
 async function loadData(): Promise<void> {
   loading.value = true
   loadError.value = ''
   try {
-    const result = await appsApi.adminPage({ page: page.value, size: size.value, keyword: keyword.value })
+    const result = await appsApi.adminPage({
+      page: page.value,
+      size: size.value,
+      keyword: keyword.value,
+      status: statusFilter.value === '' ? undefined : statusFilter.value
+    })
     records.value = result.records
     total.value = result.total
   } catch (error) {
@@ -86,7 +89,8 @@ function openEdit(row: PortalApp): void {
   Object.assign(form, {
     appKey: row.appKey, appCode: row.appCode, appName: row.appName, description: row.description,
     icon: row.icon, category: row.category, url: row.url, status: isEnabled(row.status) ? 1 : 0,
-    sort: row.sort, visible: row.visible, ssoEnabled: row.ssoEnabled, owner: row.owner
+    sort: row.sort, visible: row.visible, ssoEnabled: row.ssoEnabled, owner: row.owner,
+    healthPath: row.healthPath || '/actuator/health'
   })
   drawerVisible.value = true
   formRef.value?.clearValidate()
@@ -102,7 +106,7 @@ async function save(): Promise<void> {
       ...form,
       appKey: form.appKey.trim(), appCode: form.appCode.trim(), appName: form.appName.trim(),
       description: form.description.trim(), icon: form.icon.trim(), category: form.category.trim(),
-      url: form.url.trim(), owner: form.owner.trim()
+      url: form.url.trim(), owner: form.owner.trim(), healthPath: form.healthPath.trim() || '/actuator/health'
     }
     if (editingId.value !== undefined) await appsApi.update(editingId.value, payload)
     else await appsApi.create(payload)
@@ -123,6 +127,8 @@ async function toggleStatus(row: PortalApp): Promise<void> {
     await appsApi.updateStatus(row.id, status)
     row.status = status
     ElMessage.success(status ? '应用已启用' : '应用已停用')
+    if (records.value.length === 1 && page.value > 1 && statusFilter.value !== '') page.value -= 1
+    await loadData()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '状态更新失败')
   } finally {
@@ -159,7 +165,7 @@ onMounted(loadData)
     </PageHeader>
     <section class="filter-bar">
       <el-input v-model="keywordInput" class="search-input" clearable placeholder="搜索应用名称、标识或编码" :prefix-icon="Search" @keyup.enter="search" @clear="search" />
-      <el-select v-model="statusFilter" class="category-select" placeholder="全部状态" @change="visibleRecords">
+      <el-select v-model="statusFilter" class="category-select" placeholder="全部状态" clearable @change="page = 1; loadData()">
         <el-option label="已启用" :value="1" /><el-option label="已停用" :value="0" />
       </el-select>
       <el-button type="primary" @click="search"><Search :size="15" />搜索</el-button>
@@ -170,8 +176,8 @@ onMounted(loadData)
     <StatePanel :loading="loading" :error="loadError" :empty="!records.length" empty-description="暂无应用，点击新增创建第一个入口" @retry="loadData">
       <template #empty-action><el-button type="primary" @click="openCreate">新增应用</el-button></template>
       <section class="panel table-panel">
-        <div v-if="visibleRecords.length" class="table-scroll">
-          <el-table :data="visibleRecords" row-key="id" style="width: 100%">
+        <div v-if="records.length" class="table-scroll">
+          <el-table :data="records" row-key="id" style="width: 100%">
             <el-table-column label="应用" min-width="210">
               <template #default="{ row }">
                 <div class="table-app-name">
@@ -215,6 +221,7 @@ onMounted(loadData)
           <el-form-item label="负责人" prop="owner"><el-input v-model="form.owner" placeholder="请输入负责人" /></el-form-item>
         </div>
         <el-form-item label="访问地址" prop="url"><el-input v-model="form.url" placeholder="https://example.com" /></el-form-item>
+        <el-form-item label="健康检查地址" prop="healthPath"><el-input v-model="form.healthPath" placeholder="/actuator/health" /></el-form-item>
         <div class="form-grid">
           <el-form-item label="图标"><el-input v-model="form.icon" placeholder="lucide 图标名、emoji 或图片 URL" /></el-form-item>
           <el-form-item label="排序"><el-input-number v-model="form.sort" :min="0" :max="9999" /></el-form-item>

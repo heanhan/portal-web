@@ -37,7 +37,12 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   if (to.meta.public) {
-    if (tokenMemory.get() && useAuthStore().user) return { name: 'dashboard' }
+    const auth = useAuthStore()
+    if (tokenMemory.get() && auth.user) {
+      const redirect = to.query.redirect
+      if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) return { path: redirect }
+      return { name: 'dashboard' }
+    }
     return true
   }
   if (to.name === 'not-found') return true

@@ -9,6 +9,7 @@ export interface AppQuery {
 export interface AdminAppQuery extends AppQuery {
   page: number
   size: number
+  status?: number
 }
 
 export const appsApi = {

@@ -21,7 +21,7 @@ async function loadCaptcha(): Promise<void> {
   captchaLoading.value = true
   try {
     captcha.value = await authApi.captcha()
-    form.captchaKey = captcha.value.captchaKey
+    form.captchaKey = captcha.value.enabled ? captcha.value.captchaKey ?? '' : ''
     form.captchaCode = ''
   } catch {
     captcha.value = undefined
@@ -38,19 +38,25 @@ async function login(): Promise<void> {
     errorMessage.value = '请输入用户名和密码'
     return
   }
+  if (captcha.value?.enabled && !form.captchaCode.trim()) {
+    errorMessage.value = '请输入图形验证码'
+    return
+  }
   loading.value = true
   try {
     await auth.login({
       username: form.username.trim(),
       password: form.password,
-      ...(form.captchaCode.trim() && form.captchaKey ? { captchaKey: form.captchaKey, captchaCode: form.captchaCode.trim() } : {})
+      ...(captcha.value?.enabled && form.captchaCode.trim() && form.captchaKey
+        ? { captchaKey: form.captchaKey, captchaCode: form.captchaCode.trim() }
+        : {})
     })
     ElMessage.success(`欢迎回来，${auth.user?.nickname || auth.user?.username}`)
     const redirect = route.query.redirect
     await router.replace(typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/dashboard')
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '登录失败，请稍后重试'
-    if (form.captchaCode) await loadCaptcha()
+    if (captcha.value?.enabled && form.captchaCode) await loadCaptcha()
   } finally {
     loading.value = false
     form.password = ''
@@ -104,7 +110,7 @@ onMounted(loadCaptcha)
               </template>
             </el-input>
           </el-form-item>
-          <el-form-item v-if="captcha" label="验证码（选填）">
+          <el-form-item v-if="captcha?.enabled" label="图形验证码">
             <div class="captcha-row">
               <el-input v-model="form.captchaCode" size="large" maxlength="8" placeholder="请输入图形验证码" :disabled="loading" @keyup.enter="login" />
               <button type="button" class="captcha-image-button" :disabled="captchaLoading || loading" aria-label="验证码，点击更换" @click="loadCaptcha">
